@@ -1,20 +1,13 @@
-// keyboard_interface.hpp
 #pragma once
 
 #include "user_command_interface.h"
 #include "custom_types.h"
-#include <thread>
 #include <atomic>
-#include <unordered_map>
-#include <unordered_set>
+#include <cstdio>
+#include <functional>
 #include <termios.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <iostream>
-#include <chrono>
-#include <cctype>
-#include <mutex>
-#include <vector>
+
+#define AXIS_STEP 0.1
 
 using namespace interface;
 using namespace types;
@@ -22,215 +15,178 @@ using namespace types;
 class KeyboardInterface : public UserCommandInterface
 {
 private:
-    std::atomic<bool> running_{false};
+    std::atomic<bool> start_thread_flag_{false};
     std::thread kb_thread_;
-    mutable std::mutex keys_mutex_;
-
     float max_forward_ = 1.0f;
-    float max_side_    = 0.6f;
-    float max_yaw_     = 1.0f;
+    float max_side_ = 1.0f;
+    float max_yaw_ = 1.0f;
 
-    std::unordered_set<char> held_keys_;
-    std::unordered_map<char, double> last_seen_time_;
-    
-    const std::unordered_set<char> velocity_keys_ = {'w', 's', 'a', 'd', 'q', 'e'};
-    const double key_timeout_ms_ = 500.0;
-
-    void ClipNumber(float& num, float low, float high)
+    void ClipNumber(float &num, float low, float up)
     {
+        if (low > up) std::cerr << "error clip" << std::endl;
         if (num < low) num = low;
-        if (num > high) num = high;
+        if (num > up) num = up;
     }
 
     double GetCurrentTimeStamp()
     {
-        static auto start = std::chrono::steady_clock::now();
-        auto now = std::chrono::steady_clock::now();
-        return std::chrono::duration<double, std::milli>(now - start).count();
-    }
-
-    static void setup_raw_mode()
-    {
-        termios t{};
-        tcgetattr(STDIN_FILENO, &t);
-        termios raw = t;
-        raw.c_lflag &= ~(ECHO | ICANON);
-        raw.c_cc[VMIN] = 0;
-        raw.c_cc[VTIME] = 0;
-        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-        
-        int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
-        fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
-    }
-
-    static void restore_terminal()
-    {
-        termios t{};
-        tcgetattr(STDIN_FILENO, &t);
-        t.c_lflag |= (ECHO | ICANON);
-        tcsetattr(STDIN_FILENO, TCSANOW, &t);
-    }
-
-    void compute_velocity_from_held_keys(float& fwd, float& side, float& yaw)
-    {
-        fwd = 0.0f;
-        side = 0.0f;
-        yaw = 0.0f;
-
-        std::lock_guard<std::mutex> lock(keys_mutex_);
-        
-        if (held_keys_.count('w')) fwd += max_forward_;
-        if (held_keys_.count('s')) fwd -= max_forward_;
-        if (held_keys_.count('a')) side += max_side_;
-        if (held_keys_.count('d')) side -= max_side_;
-        if (held_keys_.count('q')) yaw += max_yaw_;
-        if (held_keys_.count('e')) yaw -= max_yaw_;
-        
-        ClipNumber(fwd, -max_forward_, max_forward_);
-        ClipNumber(side, -max_side_, max_side_);
-        ClipNumber(yaw, -max_yaw_, max_yaw_);
-    }
-
-    void process_mode_command(char k)
-    {
-        if (k == 'r') {
-            usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
-            std::cout << "[MODE] Joint Damping\n";
+        static timespec startup_timestamp;
+        timespec now_timestamp;
+        if (startup_timestamp.tv_sec + startup_timestamp.tv_nsec == 0) {
+            clock_gettime(CLOCK_MONOTONIC, &startup_timestamp);
         }
-        else if (k == 'z' && (msfb_->GetCurrentState() == RobotMotionState::WaitingForStand
-            || msfb_->GetCurrentState() == RobotMotionState::LieDown)) {
-            usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
-            std::cout << "[MODE] Standing Up\n";
-        }
-        else if (k == 'c' && msfb_->GetCurrentState() == RobotMotionState::StandingUp) {
-            usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
-            std::cout << "[MODE] RL Control\n";
-        }
-        else if (k == 'x' && (msfb_->GetCurrentState() == RobotMotionState::StandingUp 
-            || msfb_->GetCurrentState() == RobotMotionState::RLControlMode)) {
-            usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
-            std::cout << "[MODE] Lie Down\n";
-        }
+        clock_gettime(CLOCK_MONOTONIC, &now_timestamp);
+        return (now_timestamp.tv_sec - startup_timestamp.tv_sec) * 1e3
+            + (now_timestamp.tv_nsec - startup_timestamp.tv_nsec) / 1e6;
     }
 
-    void keyboard_loop()
+    void ClearVelocity()
     {
-        setup_raw_mode();
-
-        std::cout << "\n╔════════════════════════════════════════════════╗\n"
-                  << "║      KEYBOARD TELEOP - MULTI-KEY READY         ║\n"
-                  << "╚════════════════════════════════════════════════╝\n"
-                  << "  Movement:  W/S (forward/back)  A/D (left/right)\n"
-                  << "  Rotation:  Q (CCW)  E (CW)\n"
-                  << "  Mode:      R (damping)  Z (stand)  C (control)  X (liedown)\n"
-                  << "\n";
-
-        char ch;
-
-        while (running_) {
-            double now = GetCurrentTimeStamp();
-            usr_cmd_->time_stamp = now;
-
-            // Read all available keyboard input
-            while (read(STDIN_FILENO, &ch, 1) == 1) {
-                char k = std::tolower(static_cast<unsigned char>(ch));
-
-                // Handle mode commands
-                if (k == 'r' || k == 'z' || k == 'c' || k == 'x') {
-                    process_mode_command(k);
-                    continue;
-                }
-
-                // Track velocity keys
-                if (velocity_keys_.count(k)) {
-                    std::lock_guard<std::mutex> lock(keys_mutex_);
-                    held_keys_.insert(k);
-                    last_seen_time_[k] = now;
-                }
-            }
-
-            // Remove keys that haven't been seen recently (released)
-            {
-                std::lock_guard<std::mutex> lock(keys_mutex_);
-                std::vector<char> to_remove;
-                
-                for (char k : held_keys_) {
-                    if (now - last_seen_time_[k] > key_timeout_ms_) {
-                        to_remove.push_back(k);
-                    }
-                }
-                
-                for (char k : to_remove) {
-                    held_keys_.erase(k);
-                    last_seen_time_.erase(k);
-                }
-            }
-
-            // Compute velocity from all currently held keys
-            float fwd = 0.0f, side = 0.0f, yaw = 0.0f;
-            
-            if (msfb_->GetCurrentState() == RobotMotionState::RLControlMode) {
-                compute_velocity_from_held_keys(fwd, side, yaw);
-            }
-            
-            usr_cmd_->forward_vel_scale  = fwd;
-            usr_cmd_->side_vel_scale     = side;
-            usr_cmd_->turnning_vel_scale = yaw;
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-
-        restore_terminal();
-        std::cout << "\n[KEYBOARD] Stopped.\n";
-    }
-
-public:
-    KeyboardInterface(RobotName robot_name) : UserCommandInterface(robot_name)
-    {
-        std::cout << "[KeyboardInterface] Initialized with multi-key support\n";
-        std::memset(usr_cmd_, 0, sizeof(UserCommand));
-    }
-
-    ~KeyboardInterface() 
-    { 
-        Stop(); 
-    }
-
-    void Start() override
-    {
-        if (running_) return;
-        running_ = true;
-        kb_thread_ = std::thread(&KeyboardInterface::keyboard_loop, this);
-    }
-
-    void Stop() override
-    {
-        running_ = false;
-        if (kb_thread_.joinable()) {
-            kb_thread_.join();
-        }
-        
-        std::lock_guard<std::mutex> lock(keys_mutex_);
-        held_keys_.clear();
-        last_seen_time_.clear();
-        
         usr_cmd_->forward_vel_scale = 0.0f;
         usr_cmd_->side_vel_scale = 0.0f;
         usr_cmd_->turnning_vel_scale = 0.0f;
     }
 
-    UserCommand* GetUserCommand() override 
-    { 
-        return usr_cmd_; 
+public:
+    KeyboardInterface(RobotName robot_name) : UserCommandInterface(robot_name)
+    {
+        std::memset(usr_cmd_, 0, sizeof(UserCommand));
+        std::cout << "Using Keyboard Command Interface (Lite3 style)" << std::endl;
+    }
+
+    ~KeyboardInterface() { Stop(); }
+
+    void Start() override
+    {
+        if (start_thread_flag_) return;
+        if (kb_thread_.joinable()) kb_thread_.join();
+        ClearVelocity();
+        start_thread_flag_ = true;
+        kb_thread_ = std::thread(std::bind(&KeyboardInterface::Run, this));
+    }
+
+    void Stop() override
+    {
+        start_thread_flag_ = false;
+        if (kb_thread_.joinable()) kb_thread_.join();
+        ClearVelocity();
+    }
+
+    UserCommand *GetUserCommand() override
+    {
+        return usr_cmd_;
     }
 
     void set_max_velocities(float fwd, float side, float yaw)
     {
         max_forward_ = std::abs(fwd);
-        max_side_    = std::abs(side);
-        max_yaw_     = std::abs(yaw);
-        std::cout << "[CONFIG] Max velocities: fwd=" << max_forward_ 
-                  << " side=" << max_side_ 
-                  << " yaw=" << max_yaw_ << "\n";
+        max_side_ = std::abs(side);
+        max_yaw_ = std::abs(yaw);
+    }
+
+    void Run()
+    {
+        struct termios oldt, newt;
+        if (tcgetattr(STDIN_FILENO, &oldt) != 0) {
+            std::cerr << "Failed to read keyboard terminal settings" << std::endl;
+            start_thread_flag_ = false;
+            return;
+        }
+        newt = oldt;
+        newt.c_lflag &= ~(ICANON | ECHO);
+        newt.c_cc[VMIN] = 0;
+        newt.c_cc[VTIME] = 1;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &newt) != 0) {
+            start_thread_flag_ = false;
+            return;
+        }
+
+        char input;
+        std::cout << "Start Keyboard Listening" << std::endl;
+        std::cout << "W/S A/D Q/E: adjust velocity; release: hold; Tab/Space: stop" << std::endl;
+        while (start_thread_flag_) {
+            usr_cmd_->time_stamp = GetCurrentTimeStamp();
+            if (read(STDIN_FILENO, &input, 1) > 0) {
+                std::cout << "input: " << input << std::endl;
+                if (input == 'r') {
+                    ClearVelocity();
+                    usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
+                    continue;
+                }
+                if (input == '\t' || input == ' ' || input == 27) {
+                    ClearVelocity();
+                    if (input == 27) start_thread_flag_ = false;
+                    continue;
+                }
+                switch (msfb_->GetCurrentState()) {
+                    case RobotMotionState::WaitingForStand:
+                    case RobotMotionState::LieDown:
+                        if (input == 'z') {
+                            usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
+                        }
+                        break;
+                    case RobotMotionState::StandingUp:
+                        if (input == 'c') {
+                            usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
+                        }
+                        if (input == 'x') {
+                            ClearVelocity();
+                            usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
+                        }
+                        break;
+                    case RobotMotionState::RLControlMode:
+                        if (input == 'w') {
+                            usr_cmd_->side_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale = 0.0f;
+                            usr_cmd_->forward_vel_scale += AXIS_STEP;
+                        }
+                        else if (input == 's') {
+                            usr_cmd_->side_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale = 0.0f;
+                            usr_cmd_->forward_vel_scale -= AXIS_STEP;
+                        }
+
+                        if (input == 'a') {
+                            usr_cmd_->forward_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale = 0.0f;
+                            usr_cmd_->side_vel_scale += AXIS_STEP;
+                        }
+                        else if (input == 'd') {
+                            usr_cmd_->forward_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale = 0.0f;
+                            usr_cmd_->side_vel_scale -= AXIS_STEP;
+                        }
+
+                        if (input == 'q') {
+                            usr_cmd_->forward_vel_scale = 0.0f;
+                            usr_cmd_->side_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale += AXIS_STEP;
+                        }
+                        else if (input == 'e') {
+                            usr_cmd_->forward_vel_scale = 0.0f;
+                            usr_cmd_->side_vel_scale = 0.0f;
+                            usr_cmd_->turnning_vel_scale -= AXIS_STEP;
+                        }
+
+                        if (input == 'x') {
+                            ClearVelocity();
+                            usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
+                        }
+
+                        // 松键后保持速度，不按时间清零。
+                        ClipNumber(usr_cmd_->forward_vel_scale, -max_forward_, max_forward_);
+                        ClipNumber(usr_cmd_->side_vel_scale, -max_side_, max_side_);
+                        ClipNumber(usr_cmd_->turnning_vel_scale, -max_yaw_, max_yaw_);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            if (msfb_->GetCurrentState() != RobotMotionState::RLControlMode) {
+                ClearVelocity();
+            }
+        }
+        ClearVelocity();
+        tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
     }
 };

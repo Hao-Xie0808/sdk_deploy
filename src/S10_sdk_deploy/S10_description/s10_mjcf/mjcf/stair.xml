@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<mujoco model="stair_terrain">
+    <option gravity="0 0 -9.81" />
+    <worldbody>
+        <!-- 现有10cm台阶 -->
+        <body name="staircase" pos="0.8 3.5 0">
+            <geom name="stair1"  type="box" pos="0.5 0 0.05" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair2"  type="box" pos="0.8 0 0.15" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair3"  type="box" pos="1.1 0 0.25" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair4"  type="box" pos="1.4 0 0.35" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair5"  type="box" pos="1.7 0 0.45" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair6"  type="box" pos="2.7 0 0.55" size="0.9 3.0 0.05"  rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair7"  type="box" pos="3.7 0 0.45" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair8"  type="box" pos="4.0 0 0.35" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair9"  type="box" pos="4.3 0 0.25" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair10" type="box" pos="4.6 0 0.15" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+            <geom name="stair11" type="box" pos="4.9 0 0.05" size="0.15 3.0 0.05" rgba="0.5 0.5 0.5 1"/>
+        </body>
+
+        <!-- 15cm台阶，Y轴偏移7m -->
+        <body name="staircase_15cm" pos="0.8 -3.5 0">
+            <geom name="stair15_1"  type="box" pos="0.5 0 0.075" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_2"  type="box" pos="0.8 0 0.225" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_3"  type="box" pos="1.1 0 0.375" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_4"  type="box" pos="1.4 0 0.525" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_5"  type="box" pos="1.7 0 0.675" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_6"  type="box" pos="2.7 0 0.825" size="0.9  3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_7"  type="box" pos="3.7 0 0.675" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_8"  type="box" pos="4.0 0 0.525" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_9"  type="box" pos="4.3 0 0.375" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_10" type="box" pos="4.6 0 0.225" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+            <geom name="stair15_11" type="box" pos="4.9 0 0.075" size="0.15 3.0 0.075" rgba="0.6 0.4 0.4 1"/>
+        </body>
+
+        <!-- 20cm台阶，Y轴偏移14m -->
+        <!-- 每级高0.20m，size.z=0.10，pos.z = n*0.20 - 0.10 -->
+        <body name="staircase_20cm" pos="-6.8 3.5 0">
+            <geom name="stair20_1"  type="box" pos="0.5 0 0.10" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_2"  type="box" pos="0.8 0 0.30" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_3"  type="box" pos="1.1 0 0.50" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_4"  type="box" pos="1.4 0 0.70" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_5"  type="box" pos="1.7 0 0.90" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_6"  type="box" pos="2.7 0 1.10" size="0.9  3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_7"  type="box" pos="3.7 0 0.90" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_8"  type="box" pos="4.0 0 0.70" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_9"  type="box" pos="4.3 0 0.50" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_10" type="box" pos="4.6 0 0.30" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+            <geom name="stair20_11" type="box" pos="4.9 0 0.10" size="0.15 3.0 0.10" rgba="0.4 0.6 0.4 1"/>
+        </body>
+
+        <!-- 每级高0.18m，size.z=0.09，pos.z = n*0.18 - 0.09 -->
+        <body name="staircase_18cm" pos="-6.8 -3.5 0">
+            <geom name="stair18_1"  type="box" pos="0.5 0 0.09" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_2"  type="box" pos="0.8 0 0.27" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_3"  type="box" pos="1.1 0 0.45" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_4"  type="box" pos="1.4 0 0.63" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_5"  type="box" pos="1.7 0 0.81" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_6"  type="box" pos="2.7 0 0.99" size="0.9  3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_7"  type="box" pos="3.7 0 0.81" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_8"  type="box" pos="4.0 0 0.63" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_9"  type="box" pos="4.3 0 0.45" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_10" type="box" pos="4.6 0 0.27" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+            <geom name="stair18_11" type="box" pos="4.9 0 0.09" size="0.15 3.0 0.09" rgba="0.5 0.8 1.0 1"/>
+        </body>
+    </worldbody>
+</mujoco>

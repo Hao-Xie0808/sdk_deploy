@@ -42,6 +42,49 @@ For sim-to-real deployment, use the `arm` build described in Section 4.
 
 The simulation workflow requires two terminals with the same `ROS_DOMAIN_ID`.
 
+### DreamWaQ policy contract
+
+The active runner follows `m20_dreamwaq/legged_gym/envs/S10/s10_config.py`
+(`S10_Cfg_Yu`) and `s10.py`, with the `PolicyExporterDWAQ` input layout:
+
+- Float input `obs` is `[batch,342]`: five previous 57-value frames from oldest
+  to newest, followed by the current frame. History starts at zero on RL entry.
+- Each frame contains scaled commands (3), body angular velocity (3), projected
+  gravity (3), joint position offsets (16), joint velocities (16), and previous
+  clipped actions (16). Wheel position offsets are zero. Historical commands
+  are zero; current commands are retained.
+- Command scales are `[2,2,0.25]`, angular velocity scale is `0.25`, and joint
+  velocity scale is `0.05`. Observations and actions are clipped to `[-100,100]`.
+- Normalized operator commands map to x `[-1.0,1.2]` m/s, y `[-0.6,0.6]` m/s,
+  and yaw `[-1,1]` rad/s. The operator supplies yaw rate directly.
+- Joint order is FL/FR/HL/HR, each hipx/hipy/knee/wheel. Default front-leg
+  positions are `[0,-0.55,1.2,0]`, rear-leg positions `[0,0.55,-1.2,0]`.
+  Leg targets are `default + 0.25*action`, with kp=40 and kd=1.
+  Wheel velocity targets are `5*action`, with kp=0 and kd=0.4.
+- The SDK control tick is 5 ms and policy decimation is 4 (20 ms).
+  The MuJoCo actuators enforce the training URDF torque limits of 50 Nm for
+  legs and 14 Nm for wheels. Training noise, randomization, and randomized
+  action latency are not injected into deployment.
+
+The selected model is configured in `state_machine/quadruped_wheel/rl_control_state.hpp`.
+The current `policy_dwaq_S10_rough_Nov30_19-29-49_35000.onnx` contains
+`RandomNormalLike`: the training project's `PolicyExporterDWAQ.forward()` samples
+VAE latents, whereas `act_inference()` uses their means. For deterministic
+inference, re-export using `mean_vel` and `mean_latent` rather than the sampled
+`code`; `.eval()` alone does not disable this sampling.
+
+A standalone regression test checks chronological history, command masking,
+clipping, PD targets, and reset across two nine-step episodes using the real model:
+
+```bash
+cd src/S10_sdk_deploy
+g++ -std=c++17 -Irun_policy -Iinclude/types -Iinclude/utils -Ithird_party/eigen \
+  -Ithird_party/onnxruntime/x86/include tests/s10_dreamwaq_policy_test.cpp \
+  -Lthird_party/onnxruntime/x86/lib -Wl,-rpath,"$PWD/third_party/onnxruntime/x86/lib" \
+  -lonnxruntime -o /tmp/s10_dreamwaq_policy_test
+/tmp/s10_dreamwaq_policy_test policy/policy_dwaq_S10_rough_Nov30_19-29-49_35000.onnx
+```
+
 ### 3.1. Start the Deployment Node
 
 In Terminal 1, run:

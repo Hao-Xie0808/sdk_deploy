@@ -13,8 +13,6 @@
 #include <dirent.h>
 #include <thread>
 #include <atomic>
-#include <mutex>
-#include <unordered_set>
 #include <vector>
 #include <string>
 #include <iostream>
@@ -33,11 +31,8 @@ private:
     float max_side_    = 0.5f;
     float max_yaw_     = 0.7f;
 
-    // Current velocity commands (ramp-up on repeat, zero on release)
+    // 按键累加速度，松开后保持；空格清零三轴速度。
     float fwd = 0.0f, side = 0.0f, yaw = 0.0f;
-
-    std::unordered_set<int> pressed_keys_;
-    mutable std::mutex keys_mutex_;
 
     struct EvDevKeyboard {
         int fd;
@@ -50,12 +45,6 @@ private:
     {
         if (num < low) num = low;
         if (num > high) num = high;
-    }
-
-    bool isKeyPressed(int keycode) const
-    {
-        std::lock_guard<std::mutex> lock(keys_mutex_);
-        return pressed_keys_.count(keycode);
     }
 
     // Called on press (value=1) and repeat (value=2)
@@ -75,26 +64,18 @@ private:
         ClipNumber(yaw,  -max_yaw_,     max_yaw_);
     }
 
-    // Called exactly on key release (value=0)
-    void handle_key_release(int keycode)
+    void clear_velocity()
     {
-        if ((keycode == KEY_W || keycode == KEY_S) &&
-            !isKeyPressed(KEY_W) && !isKeyPressed(KEY_S)) {
-            fwd = 0.0f;
-        }
-        if ((keycode == KEY_A || keycode == KEY_D) &&
-            !isKeyPressed(KEY_A) && !isKeyPressed(KEY_D)) {
-            side = 0.0f;
-        }
-        if ((keycode == KEY_Q || keycode == KEY_E) &&
-            !isKeyPressed(KEY_Q) && !isKeyPressed(KEY_E)) {
-            yaw = 0.0f;
-        }
+        fwd = side = yaw = 0.0f;
+        usr_cmd_->forward_vel_scale = 0.0f;
+        usr_cmd_->side_vel_scale = 0.0f;
+        usr_cmd_->turnning_vel_scale = 0.0f;
     }
 
     void process_mode_key(int keycode)
     {
         if (keycode == KEY_R) {
+            clear_velocity();
             usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
             std::cout << "[MODE] Joint Damping\n";
         }
@@ -166,10 +147,11 @@ private:
         }
 
         std::cout << "\n╔════════════════════════════════════════════════╗\n"
-                  << "║       KEYBOARD TELEOP – RAMP-UP + INSTANT STOP ║\n"
+                  << "║       KEYBOARD TELEOP – VELOCITY HOLD ║\n"
                   << "╚════════════════════════════════════════════════╝\n"
                   << "  Hold W/S/A/D/Q/E → velocity ramps up\n"
-                  << "  Release key      → instant stop on that axis\n"
+                  << "  Release key      → keep current velocity\n"
+                  << "  Space → zero velocity; Esc → zero and exit\n"
                   << "  Modes: R (damping)  Z (stand)  C (RL control)\n\n";
 
         struct input_event ev;
@@ -178,21 +160,10 @@ private:
             bool got_event = false;
 
             for (auto& kb : keyboards_) {
+                if (!running_) break;
                 while (libevdev_next_event(kb.dev, LIBEVDEV_READ_FLAG_NORMAL, &ev) == 0) {
                     got_event = true;
                     if (ev.type != EV_KEY) continue;
-
-                    bool was_pressed = pressed_keys_.count(ev.code);
-
-                    // Update pressed state
-                    {
-                        std::lock_guard<std::mutex> lock(keys_mutex_);
-                        if (ev.value == 1 || ev.value == 2) {
-                            pressed_keys_.insert(ev.code);
-                        } else if (ev.value == 0) {
-                            pressed_keys_.erase(ev.code);
-                        }
-                    }
 
                     // Press or repeat → ramp up
                     if (ev.value == 1 || ev.value == 2) {
@@ -203,19 +174,17 @@ private:
                         }
                     }
 
-                    // Release → zero axis if needed
-                    if (was_pressed && ev.value == 0) {
-                        handle_key_release(ev.code);
-                    }
-
                     // Mode keys (only on real press)
                     if (ev.value == 1) {
+                        if (ev.code == KEY_SPACE) clear_velocity();
                         if (ev.code == KEY_R || ev.code == KEY_Z || ev.code == KEY_C) {
                             process_mode_key(ev.code);
                         }
                         if (ev.code == KEY_ESC) {
                             std::cout << "\n[KEYBOARD] ESC pressed → stopping.\n";
+                            clear_velocity();
                             running_ = false;
+                            break;
                         }
                     }
                 }
@@ -243,7 +212,7 @@ private:
 public:
     KeyboardInterface(RobotName robot_name) : UserCommandInterface(robot_name)
     {
-        std::cout << "[KeyboardInterface] Ramp-up + instant-stop version ready!\n";
+        std::cout << "[KeyboardInterface] Velocity-hold version ready!\n";
         std::memset(usr_cmd_, 0, sizeof(UserCommand));
     }
 
@@ -252,6 +221,7 @@ public:
     void Start() override
     {
         if (running_) return;
+        clear_velocity();
         running_ = true;
         kb_thread_ = std::thread(&KeyboardInterface::keyboard_loop, this);
     }
@@ -267,7 +237,7 @@ public:
         }
         keyboards_.clear();
 
-        usr_cmd_->forward_vel_scale = usr_cmd_->side_vel_scale = usr_cmd_->turnning_vel_scale = 0.0f;
+        clear_velocity();
     }
 
     UserCommand* GetUserCommand() override { return usr_cmd_; }

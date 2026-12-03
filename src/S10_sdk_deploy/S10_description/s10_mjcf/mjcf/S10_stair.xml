@@ -1,0 +1,6 @@
+<mujoco model="s10_stair">
+    <include file="./S10.xml"/>
+    <!-- <include file="./scene.xml"/> -->
+    <include file="./stair.xml"/>
+    <include file="./slope.xml"/>
+</mujoco>

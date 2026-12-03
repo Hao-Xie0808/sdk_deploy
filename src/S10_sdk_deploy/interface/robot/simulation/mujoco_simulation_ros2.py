@@ -34,6 +34,7 @@ MJCF_DIR = (CURRENT_DIR / ".." / ".." / ".." / "S10_description" / "s10_mjcf" / 
 
 SCENE_XML_PATHS = {
     "track": MJCF_DIR / "S10_track.xml",
+    "stair": MJCF_DIR / "S10_stair.xml",
 }
 DEFAULT_SCENE_NAME = os.environ.get("S10_MUJOCO_SCENE", "track")
 XML_PATH = str(SCENE_XML_PATHS.get(DEFAULT_SCENE_NAME, SCENE_XML_PATHS["track"]).resolve())
@@ -41,6 +42,8 @@ USE_VIEWER = True
 TRACK_VIEWER = False
 DT = 0.001
 RENDER_INTERVAL = 10
+PRINT_ACTUAL_VELOCITY = True
+VELOCITY_PRINT_INTERVAL = 0.2  # 秒，按实际时间每秒打印 5 次
 TRACK_BODY_NAME = "base_link"
 CAMERA_AZIMUTH = 90
 CAMERA_ELEVATION = -25
@@ -127,6 +130,7 @@ class MuJoCoSimulationNode(Node):
         # IMU
         self.last_base_linvel = np.zeros((3, 1), np.float64)
         self.timestamp = 0.0
+        self.last_velocity_print_time = time.monotonic()
 
         self.get_logger().info(f"[INFO] MuJoCo MJCF loaded: {xml_path}")
         self.get_logger().info(f"[INFO] MuJoCo model loaded, dof = {self.dof_num}")
@@ -336,6 +340,7 @@ class MuJoCoSimulationNode(Node):
 
                 self.timestamp = step * DT
                 self._update_track_progress()
+                self._print_actual_velocity()
 
                 # 采样 & 发送观测 (every 5 steps for 200 Hz)
                 if step % 5 == 0:
@@ -347,6 +352,31 @@ class MuJoCoSimulationNode(Node):
 
             # Handle ROS callbacks
             rclpy.spin_once(self, timeout_sec=0.0)
+
+    def _print_actual_velocity(self):
+        if not PRINT_ACTUAL_VELOCITY:
+            return
+        now = time.monotonic()
+        if now - self.last_velocity_print_time < VELOCITY_PRINT_INTERVAL:
+            return
+        self.last_velocity_print_time = now
+
+        # 与本文件的浮动基座布局一致：qpos[:7] 为位置/四元数，qvel[:6] 为基座速度。
+        # free joint 线速度在世界坐标系，转到机身坐标系后才是前进/侧移速度。
+        quat = self.data.qpos[3:7]  # MuJoCo: w, x, y, z
+        rotation = Rotation.from_quat(quat[[1, 2, 3, 0]])
+        body_velocity = rotation.inv().apply(self.data.qvel[:3])
+        # free joint 角速度已经在机身坐标系，wz 与训练的 base_ang_vel[:, 2] 对应。
+        wz = self.data.qvel[5]
+        print(
+            f"[实际状态] t={self.data.time:.2f}s | "
+            f"机身高度 z={self.data.qpos[2]:.3f} m（世界坐标） | "
+            f"机身 vx={body_velocity[0]:+.3f} m/s "
+            f"vy={body_velocity[1]:+.3f} m/s "
+            f"vz={body_velocity[2]:+.3f} m/s | "
+            f"wz={wz:+.3f} rad/s",
+            flush=True,
+        )
 
     def _apply_joint_torque(self):
         # 当前关节状态

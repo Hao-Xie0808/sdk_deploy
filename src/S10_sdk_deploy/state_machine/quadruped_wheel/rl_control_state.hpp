@@ -84,7 +84,7 @@ namespace qw {
             if (robot_name_ == RobotName::S10) {
                 namespace fs = std::filesystem;
                 fs::path base = fs::path(__FILE__).parent_path();
-                auto model_path = fs::canonical(base / ".." / ".." / "policy" / "policy.onnx");
+                auto model_path = fs::canonical(base / ".." / ".." / "policy" / "policy_dwaq_S10_rough_Dec02_16-56-07_39000.onnx");
                 s10_policy_ = std::make_shared<S10PolicyRunner>("s10_policy", model_path.string());
             }
 
@@ -101,8 +101,8 @@ namespace qw {
         virtual void OnEnter() {
             state_run_cnt_ = -1;
             start_flag_ = true;
-            run_policy_thread_ = std::thread(std::bind(&RLControlState::PolicyRunner, this));
             policy_ptr_->OnEnter();
+            run_policy_thread_ = std::thread(std::bind(&RLControlState::PolicyRunner, this));
             StateBase::msfb_.UpdateCurrentState(RobotMotionState::RLControlMode);
         };
 

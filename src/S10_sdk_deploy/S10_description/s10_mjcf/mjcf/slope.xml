@@ -1,0 +1,36 @@
+<mujoco model="slope_terrain">
+    <!-- Ramps run along X: uphill, 2 m flat top, downhill.
+         Height 0.5 m; width 1.6 m; both start at x=1.5 m. -->
+    <asset>
+        <!-- 15 deg: horizontal run = 0.5 / tan(15 deg). Convex trapezoidal prism. -->
+        <mesh name="trapezoid_ramp_15_mesh"
+              vertex="-2.86602540378 -0.8 0
+                      2.86602540378 -0.8 0
+                      2.86602540378 0.8 0
+                      -2.86602540378 0.8 0
+                      -1 -0.8 0.5
+                      1 -0.8 0.5
+                      1 0.8 0.5
+                      -1 0.8 0.5"/>
+        <!-- 30 deg: horizontal run = 0.5 / tan(30 deg). Convex trapezoidal prism. -->
+        <mesh name="trapezoid_ramp_30_mesh"
+              vertex="-1.86602540378 -0.8 0
+                      1.86602540378 -0.8 0
+                      1.86602540378 0.8 0
+                      -1.86602540378 0.8 0
+                      -1 -0.8 0.5
+                      1 -0.8 0.5
+                      1 0.8 0.5
+                      -1 0.8 0.5"/>
+    </asset>
+    <worldbody>
+        <body name="trapezoid_ramp_15" pos="-4.36602540378 -8.0 0">
+            <geom name="trapezoid_ramp_15_geom" type="mesh" mesh="trapezoid_ramp_15_mesh"
+                  rgba="0.35 0.7 0.5 1" contype="1" conaffinity="1" friction="1 0.01 0.01"/>
+        </body>
+        <body name="trapezoid_ramp_30" pos="4.36602540378 -8 0">
+            <geom name="trapezoid_ramp_30_geom" type="mesh" mesh="trapezoid_ramp_30_mesh"
+                  rgba="0.85 0.55 0.25 1" contype="1" conaffinity="1" friction="1 0.01 0.01"/>
+        </body>
+    </worldbody>
+</mujoco>
